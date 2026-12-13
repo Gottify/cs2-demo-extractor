@@ -40,7 +40,8 @@ If CS2 is already running, the script shows the command to type in the console i
 Open demo.ps1 in Notepad. The settings are at the top:
 - $steam: your Steam folder, if it is installed somewhere else
 - $winrar: path to WinRAR.exe, if it is installed somewhere else
-- $DeleteOld: $true deletes old demos on every run, $false keeps them and continues numbering (demo4, demo5...)
+- $DeleteOld: the default answer to "delete old demos?" ($true = delete, $false = keep and continue numbering)
+- $AskAboutOld: $true asks you every run (only if there are old demos), $false never asks and always uses $DeleteOld
 - $AddMapName: $true adds the map name to the file name when it can be found
 
 ## Handy console commands
@@ -58,8 +59,6 @@ If your demo has voice recorded, the script creates a small helper file. In the 
 - v1 ... v10: hear only one player
 
 The numbers follow the keys you use to spectate players: v1 = key 1, v2 = key 2, ... v9 = key 9, v10 = key 0. This was tested on one player (v10 = key 0), so other slots may not match exactly in every demo. Many demos (for example server demos) may not contain voice at all.
-
-Slot numbers do not always match the scoreboard order, so you may need to try a few to find who is talking. Many demos (for example server demos) may not contain voice at all.
 
 ## License
 MIT
