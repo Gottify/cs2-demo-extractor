@@ -2,6 +2,8 @@
 
 Turns downloaded CS2 demos into ready-to-play replays with one double-click. No manual extracting, moving or renaming.
 
+![demo](demo.gif)
+
 ## What it does
 
 Each run:
