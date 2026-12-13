@@ -1,7 +1,8 @@
 # ---- settings ----
 $steam      = "C:\Program Files (x86)\Steam"
 $winrar     = "C:\Program Files\WinRAR\WinRAR.exe"
-$DeleteOld  = $true    # $false = keep old demos and continue numbering
+$DeleteOld   = $true    # default answer: $true = delete old demos, $false = keep them
+$AskAboutOld = $true    # $true = ask every run, $false = never ask and just use $DeleteOld
 $AddMapName = $true    # adds map name to the file name if it can be found
 # ------------------
 
@@ -48,7 +49,17 @@ if (-not $files) { Write-Host "No demo files found in Downloads folder"; pause; 
 
 New-Item -ItemType Directory -Force $dest | Out-Null
 
+# asks whether to delete old demos (only if there are any)
+$old = @(Get-ChildItem $dest -Filter "demo*.dem" -ErrorAction SilentlyContinue)
+if ($AskAboutOld -and $old.Count -gt 0) {
+    $def = if ($DeleteOld) { "Y" } else { "N" }
+    $ans = Read-Host "Delete $($old.Count) old demo(s) from the replays folder? (Y/N, Enter = $def)"
+    if ($ans -match '^[yY]') { $DeleteOld = $true }
+    elseif ($ans -match '^[nN]') { $DeleteOld = $false }
+}
+
 $i = 1
+
 $ready = @()
 if ($DeleteOld) {
     Get-ChildItem $dest -Filter "demo*.dem" | Remove-Item -Force
@@ -113,7 +124,8 @@ $lines = @(
 for ($s = 0; $s -lt 10; $s++) {
     $n = $s + 1
     $val = [math]::Pow(2, $s)
-    $lines += "alias v$n `"tv_listen_voice_indices $val; echo Listening to slot $s (v$n)`""
+        $key = $n % 10
+    $lines += "alias v$n `"tv_listen_voice_indices $val; echo Listening to the player on key $key (v$n)`""
 }
 Set-Content $voiceCfg $lines
 
@@ -127,5 +139,6 @@ Write-Host "  spec_next / spec_prev   - switch to the next / previous player"
 Write-Host ""
 Write-Host "Voice (only works if the demo has voice recorded):"
 Write-Host "  exec demo_voice         - load the voice helper commands, then:"
-Write-Host "  vall = hear everyone, voff = voice off, v1..v10 = hear one player slot"
+Write-Host "  vall = hear everyone, voff = voice off, v1..v10 = hear one player"
+Write-Host "  (v1 = player on key 1 ... v9 = key 9, v10 = key 0 when spectating)"
 pause
