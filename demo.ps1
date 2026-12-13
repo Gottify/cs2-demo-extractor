@@ -17,7 +17,9 @@ function Get-MapName($file) {
         $read = $fs.Read($buf, 0, $buf.Length)
         $fs.Close()
         $text = [System.Text.Encoding]::ASCII.GetString($buf, 0, $read)
-        $m = [regex]::Match($text, '(de|cs|ar)_[a-z0-9_]+')
+        $known = '(de_(mirage|inferno|dust2|nuke|overpass|ancient|anubis|vertigo|train|cache|grail|jura|brewery|lake|palais|edin|stronghold|sanctum|basalt|whistle|mills|thera)|cs_(office|italy|agency))'
+        $m = [regex]::Match($text, $known)
+        if (-not $m.Success) { $m = [regex]::Match($text, '(de|cs|ar)_[a-z0-9_]+') }
         if ($m.Success) { return $m.Value }
     } catch {}
     return ""
@@ -95,9 +97,35 @@ if ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $ready.Count)
     if (Get-Process cs2 -ErrorAction SilentlyContinue) {
         Write-Host "CS2 is already running. In the console type: playdemo replays/$name"
     } else {
-        Start-Process "$steam\steam.exe" -ArgumentList "-applaunch 730 +playdemo replays/$name"
+        # -insecure starts CS2 without a VAC connection so +playdemo is accepted
+        Start-Process "$steam\steam.exe" -ArgumentList "-applaunch 730 -insecure +playdemo replays/$name"
     }
 } else {
     Write-Host "In the CS2 console type: playdemo replays/<name from the list>"
 }
+
+# creates helper aliases for listening to voice per player slot
+$voiceCfg = "$steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\demo_voice.cfg"
+$lines = @(
+    'alias vall "tv_listen_voice_indices -1; echo Listening to everyone"',
+    'alias voff "tv_listen_voice_indices 0; echo Voice off"'
+)
+for ($s = 0; $s -lt 10; $s++) {
+    $n = $s + 1
+    $val = [math]::Pow(2, $s)
+    $lines += "alias v$n `"tv_listen_voice_indices $val; echo Listening to slot $s (v$n)`""
+}
+Set-Content $voiceCfg $lines
+
+Write-Host ""
+Write-Host "Useful demo commands (type in the CS2 console):"
+Write-Host "  demoui                  - open the playback controls"
+Write-Host "  demo_pause / demo_resume"
+Write-Host "  demo_timescale 0.5      - slow motion (1 = normal speed)"
+Write-Host "  demo_gototick <number>  - jump to a specific tick"
+Write-Host "  spec_next / spec_prev   - switch to the next / previous player"
+Write-Host ""
+Write-Host "Voice (only works if the demo has voice recorded):"
+Write-Host "  exec demo_voice         - load the voice helper commands, then:"
+Write-Host "  vall = hear everyone, voff = voice off, v1..v10 = hear one player slot"
 pause
