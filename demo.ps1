@@ -1,14 +1,59 @@
 # ---- settings ----
-$steam      = "C:\Program Files (x86)\Steam"
-$winrar     = "C:\Program Files\WinRAR\WinRAR.exe"
-$DeleteOld   = $true    # default answer: $true = delete old demos, $false = keep them
-$AskAboutOld = $true    # $true = ask every run, $false = never ask and just use $DeleteOld
-$AddMapName = $true    # adds map name to the file name if it can be found
+$steam         = ""      # leave empty to auto-detect, or set e.g. "D:\Steam"
+$winrar        = ""      # leave empty to auto-detect, or set the path to WinRAR.exe
+$DeleteOld     = $true   # default answer: $true = delete old demos, $false = keep them
+$AskAboutOld   = $true   # $true = ask every run, $false = never ask and just use $DeleteOld
+$AddMapName    = $true   # adds map name to the file name if it can be found
+$UseRecycleBin = $true   # $true = deleted files go to the Recycle Bin instead of being removed forever
 # ------------------
 
-$src  = "$env:USERPROFILE\Downloads"
-$dest = "$steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\replays"
-$tmp  = "$env:TEMP\demo_tmp"
+Add-Type -AssemblyName Microsoft.VisualBasic
+
+# deletes a file (to the Recycle Bin if enabled)
+function Remove-Safe($path) {
+    if ($UseRecycleBin) {
+        try {
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($path, 'OnlyErrorDialogs', 'SendToRecycleBin')
+            return
+        } catch {}
+    }
+    Remove-Item $path -Force
+}
+
+# finds the Steam folder from the Windows registry
+function Find-Steam {
+    $p = (Get-ItemProperty "HKCU:\Software\Valve\Steam" -ErrorAction SilentlyContinue).SteamPath
+    if ($p) { return ($p -replace '/', '\') }
+    foreach ($c in "C:\Program Files (x86)\Steam", "C:\Program Files\Steam") {
+        if (Test-Path "$c\steam.exe") { return $c }
+    }
+    return ""
+}
+
+# finds the CS2 "csgo" folder in any Steam library
+function Find-Cs2Folder($steamPath) {
+    $libs = @($steamPath)
+    $vdf = "$steamPath\steamapps\libraryfolders.vdf"
+    if (Test-Path $vdf) {
+        foreach ($m in [regex]::Matches((Get-Content $vdf -Raw), '"path"\s+"([^"]+)"')) {
+            $libs += ($m.Groups[1].Value -replace '\\\\', '\')
+        }
+    }
+    foreach ($lib in $libs) {
+        $game = "$lib\steamapps\common\Counter-Strike Global Offensive\game\csgo"
+        if (Test-Path $game) { return $game }
+    }
+    return ""
+}
+
+# finds WinRAR.exe
+function Find-WinRar {
+    $reg = Get-ItemProperty "HKLM:\SOFTWARE\WinRAR" -ErrorAction SilentlyContinue
+    foreach ($c in @($reg.exe64, $reg.exe32, "C:\Program Files\WinRAR\WinRAR.exe", "C:\Program Files (x86)\WinRAR\WinRAR.exe")) {
+        if ($c -and (Test-Path $c)) { return $c }
+    }
+    return ""
+}
 
 # reads the first 4 KB of a demo and looks for a map name like de_mirage
 function Get-MapName($file) {
@@ -39,6 +84,31 @@ function Save-Demo($path) {
     $script:i++
 }
 
+# ---- find folders and tools ----
+if (-not $steam) { $steam = Find-Steam }
+if (-not $steam) {
+    Write-Host "Could not find Steam. Set `$steam at the top of demo.ps1."
+    pause; exit
+}
+$csgo = Find-Cs2Folder $steam
+if (-not $csgo) {
+    Write-Host "Could not find CS2 in your Steam libraries (looked in $steam)."
+    Write-Host "Is CS2 installed? If Steam is in an unusual place, set `$steam at the top of demo.ps1."
+    pause; exit
+}
+$dest = "$csgo\replays"
+$tmp  = "$env:TEMP\demo_tmp"
+if (-not $winrar) { $winrar = Find-WinRar }
+
+$src = ""
+try { $src = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch {}
+if (-not $src) { $src = "$env:USERPROFILE\Downloads" }
+
+Write-Host "Steam:     $steam"
+Write-Host "CS2:       $csgo"
+Write-Host "Downloads: $src"
+Write-Host ""
+
 # demo files and archives in Downloads, from oldest to newest
 $files = Get-ChildItem $src -File | Where-Object {
     $_.Name -match '\.dem(\.(zst|bz2|gz|zip|rar))?$' -or
@@ -59,10 +129,9 @@ if ($AskAboutOld -and $old.Count -gt 0) {
 }
 
 $i = 1
-
 $ready = @()
 if ($DeleteOld) {
-    Get-ChildItem $dest -Filter "demo*.dem" | Remove-Item -Force
+    Get-ChildItem $dest -Filter "demo*.dem" | ForEach-Object { Remove-Safe $_.FullName }
 } else {
     # continue numbering after the highest existing demo number
     foreach ($e in Get-ChildItem $dest -Filter "demo*.dem") {
@@ -79,6 +148,11 @@ foreach ($f in $files) {
         continue
     }
 
+    if (-not $winrar) {
+        Write-Host "WinRAR not found, cannot extract $($f.Name) (left untouched). Install WinRAR or set `$winrar."
+        continue
+    }
+
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $tmp | Out-Null
     Start-Process $winrar -ArgumentList "x","-y","`"$($f.FullName)`"","`"$tmp\`"" -Wait
@@ -86,7 +160,7 @@ foreach ($f in $files) {
     $dems = Get-ChildItem $tmp -Filter *.dem -Recurse
     if ($dems) {
         foreach ($d in $dems) { Save-Demo $d.FullName }
-        Remove-Item $f.FullName -Force
+        Remove-Safe $f.FullName
     } else {
         Write-Host "No demo found inside: $($f.Name) (left untouched)"
     }
@@ -116,7 +190,7 @@ if ($pick -match '^\d+$' -and [int]$pick -ge 1 -and [int]$pick -le $ready.Count)
 }
 
 # creates helper aliases for listening to voice per player slot
-$voiceCfg = "$steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\demo_voice.cfg"
+$voiceCfg = "$csgo\cfg\demo_voice.cfg"
 $lines = @(
     'alias vall "tv_listen_voice_indices -1; echo Listening to everyone"',
     'alias voff "tv_listen_voice_indices 0; echo Voice off"'
@@ -124,7 +198,7 @@ $lines = @(
 for ($s = 0; $s -lt 10; $s++) {
     $n = $s + 1
     $val = [math]::Pow(2, $s)
-        $key = $n % 10
+    $key = $n % 10
     $lines += "alias v$n `"tv_listen_voice_indices $val; echo Listening to the player on key $key (v$n)`""
 }
 Set-Content $voiceCfg $lines
