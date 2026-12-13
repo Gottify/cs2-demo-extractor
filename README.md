@@ -55,7 +55,9 @@ The script prints these after every run:
 If your demo has voice recorded, the script creates a small helper file. In the CS2 console type exec demo_voice, then:
 - vall: hear everyone
 - voff: turn voice off
-- v1 ... v10: hear only one player slot
+- v1 ... v10: hear only one player
+
+The numbers follow the keys you use to spectate players: v1 = key 1, v2 = key 2, ... v9 = key 9, v10 = key 0. This was tested on one player (v10 = key 0), so other slots may not match exactly in every demo. Many demos (for example server demos) may not contain voice at all.
 
 Slot numbers do not always match the scoreboard order, so you may need to try a few to find who is talking. Many demos (for example server demos) may not contain voice at all.
 
