@@ -8,7 +8,7 @@ When you run it, it scans your Downloads folder for demo files and archives, ext
 At the end it shows a numbered list. Type a number and it launches CS2 with that demo, or press Enter to skip.
 
 Each run:
-- deletes old demo*.dem files from the CS2 replays folder (can be turned off, see Settings)
+- asks whether to delete old demo*.dem files from the CS2 replays folder (see Settings to change the default or turn the question off)
 - moves plain .dem files out of your Downloads folder
 - deletes archives (.zst, .bz2, .zip, .rar...) from Downloads after a demo was successfully extracted from them
 
