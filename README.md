@@ -1,6 +1,7 @@
-# cs2-faceit-demo-extractor
+# cs2-demo-extractor
 
-Auto-extracts FACEIT .dem.zst demos into the CS2 replays folder.
+Auto-extracts CS2 demos (.dem, .dem.zst, .dem.bz2, .zip, .rar...) into the CS2 replays folder.
+Works with demos from FACEIT and other sources, any game mode.
 
 ## What it does
 When you run it, it scans your Downloads folder for .dem.zst files, extracts them with WinRAR, puts them in the CS2 replays folder and names them demo1, demo2, etc.
