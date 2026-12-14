@@ -22,7 +22,7 @@ Works with demos from any source (FACEIT, Premier, Competitive, Wingman and so o
 
 - Windows
 - Counter-Strike 2 installed through Steam
-- WinRAR (only needed for archives like .zst, .zip, .rar)
+- WinRAR is optional. Without it, .zip and .gz files open with built-in Windows tools, and .zst files (FACEIT) use the small official zstd tool, which the script offers to download once (about 2 MB).
 
 Steam, CS2, WinRAR and your Downloads folder are found automatically, including CS2 installed on another drive.
 
@@ -54,6 +54,7 @@ Open demo.ps1 in Notepad. The settings are at the top:
 - $AskAboutOld: $true asks every run, $false never asks and just uses $DeleteOld
 - $AddMapName: adds the map name to the file name
 - $UseRecycleBin: $true sends deleted files to the Recycle Bin, $false deletes them permanently. Very large files may not fit in the Recycle Bin and can be deleted permanently by Windows.
+- $UseWinRar: $true uses WinRAR when it is installed. Set $false to never use it.
 
 ## Handy console commands
 
