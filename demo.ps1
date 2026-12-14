@@ -1,6 +1,7 @@
 # ---- settings ----
 $steam         = ""      # leave empty to auto-detect, or set e.g. "D:\Steam"
 $winrar        = ""      # leave empty to auto-detect, or set the path to WinRAR.exe
+$UseWinRar     = $true   # $false = never use WinRAR (use built-in tools and zstd only)
 $DeleteOld     = $true   # default answer: $true = delete old demos, $false = keep them
 $AskAboutOld   = $true   # $true = ask every run, $false = never ask and just use $DeleteOld
 $AddMapName    = $true   # adds map name to the file name if it can be found
@@ -8,6 +9,7 @@ $UseRecycleBin = $true   # $true = deleted files go to the Recycle Bin instead o
 # ------------------
 
 Add-Type -AssemblyName Microsoft.VisualBasic
+$ProgressPreference = 'SilentlyContinue'
 
 # deletes a file (to the Recycle Bin if enabled)
 function Remove-Safe($path) {
@@ -55,6 +57,98 @@ function Find-WinRar {
     return ""
 }
 
+# finds zstd.exe, or downloads the official one (after asking) and keeps it for next time
+function Get-Zstd {
+    if ($script:zstd) { return $script:zstd }
+    if ($script:zstdDeclined) { return "" }
+
+    $dir = "$env:LOCALAPPDATA\cs2-demo-extractor"
+    $exe = "$dir\zstd.exe"
+    if (Test-Path $exe) { $script:zstd = $exe; return $exe }
+    $cmd = Get-Command zstd.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $script:zstd = $cmd.Source; return $script:zstd }
+
+    Write-Host ""
+    Write-Host "A tool is needed to open .zst files (WinRAR was not used)."
+    $a = Read-Host "Download the official zstd tool from github.com/facebook/zstd (about 2 MB)? (Y/N)"
+    if ($a -notmatch '^[yY]') { $script:zstdDeclined = $true; return "" }
+
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $rel = Invoke-RestMethod "https://api.github.com/repos/facebook/zstd/releases/latest" -Headers @{ 'User-Agent' = 'cs2-demo-extractor' }
+        $asset = $rel.assets | Where-Object { $_.name -match 'win64\.zip$' } | Select-Object -First 1
+        if (-not $asset) { throw "No Windows download found in the latest release." }
+
+        $zip = "$env:TEMP\zstd_download.zip"
+        $out = "$env:TEMP\zstd_download"
+        Remove-Item $zip, $out -Recurse -Force -ErrorAction SilentlyContinue
+        Invoke-WebRequest $asset.browser_download_url -OutFile $zip
+
+        # check the file matches the checksum GitHub lists for it (if available)
+        if ($asset.digest -match '^sha256:(.+)$') {
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $Matches[1]) { throw "Checksum does not match, download discarded." }
+        }
+
+        Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
+        $found = Get-ChildItem $out -Filter zstd.exe -Recurse | Select-Object -First 1
+        if (-not $found) { throw "zstd.exe not found in the download." }
+
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Copy-Item $found.FullName $exe -Force
+        Remove-Item $zip, $out -Recurse -Force -ErrorAction SilentlyContinue
+        Write-Host "zstd downloaded to $dir"
+        $script:zstd = $exe
+        return $exe
+    } catch {
+        Write-Host "Download failed: $($_.Exception.Message)"
+        $script:zstdDeclined = $true
+        return ""
+    }
+}
+
+# extracts one archive into $tmp, returns $true if it worked
+function Expand-Demo($f) {
+    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    $ext = $f.Extension.ToLower()
+
+    if ($winrar) {
+        Start-Process $winrar -ArgumentList "x","-y","`"$($f.FullName)`"","`"$tmp\`"" -Wait
+        return $true
+    }
+
+    try {
+        if ($ext -eq '.zip') {
+            Expand-Archive -LiteralPath $f.FullName -DestinationPath $tmp -Force
+            return $true
+        }
+        if ($ext -eq '.gz') {
+            $n = $f.BaseName
+            if ($n -notmatch '\.dem$') { $n += '.dem' }
+            $in = [IO.File]::OpenRead($f.FullName)
+            $gz = New-Object IO.Compression.GZipStream($in, [IO.Compression.CompressionMode]::Decompress)
+            $o  = [IO.File]::Create("$tmp\$n")
+            $gz.CopyTo($o)
+            $o.Close(); $gz.Close(); $in.Close()
+            return $true
+        }
+        if ($ext -eq '.zst') {
+            $z = Get-Zstd
+            if (-not $z) { return $false }
+            $n = $f.BaseName
+            if ($n -notmatch '\.dem$') { $n += '.dem' }
+            Start-Process $z -ArgumentList "-d","-q","-f","`"$($f.FullName)`"","-o","`"$tmp\$n`"" -Wait -NoNewWindow
+            return (Test-Path "$tmp\$n")
+        }
+    } catch {
+        Write-Host "Could not open $($f.Name): $($_.Exception.Message)"
+        return $false
+    }
+
+    Write-Host "Cannot open $ext files without WinRAR."
+    return $false
+}
+
 # reads the first 4 KB of a demo and looks for a map name like de_mirage
 function Get-MapName($file) {
     try {
@@ -98,7 +192,7 @@ if (-not $csgo) {
 }
 $dest = "$csgo\replays"
 $tmp  = "$env:TEMP\demo_tmp"
-if (-not $winrar) { $winrar = Find-WinRar }
+if ($UseWinRar) { if (-not $winrar) { $winrar = Find-WinRar } } else { $winrar = "" }
 
 $src = ""
 try { $src = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch {}
@@ -148,14 +242,10 @@ foreach ($f in $files) {
         continue
     }
 
-    if (-not $winrar) {
-        Write-Host "WinRAR not found, cannot extract $($f.Name) (left untouched). Install WinRAR or set `$winrar."
+    if (-not (Expand-Demo $f)) {
+        Write-Host "Skipped $($f.Name) (left untouched)"
         continue
     }
-
-    Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force $tmp | Out-Null
-    Start-Process $winrar -ArgumentList "x","-y","`"$($f.FullName)`"","`"$tmp\`"" -Wait
 
     $dems = Get-ChildItem $tmp -Filter *.dem -Recurse
     if ($dems) {
